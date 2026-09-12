@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AlphaGlass — Конвертер в Альфа-канал</title>
+  <link rel="icon" type="image/png" href="logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Ambient Liquid Background Glows -->
+  <div class="ambient-glow glow-1"></div>
+  <div class="ambient-glow glow-2"></div>
+  <div class="ambient-glow glow-3"></div>
+  <div class="ambient-glow glow-4"></div>
+
+  <div class="app-container">
+    <!-- Header -->
+    <header class="glass-header">
+      <div class="logo-area">
+        <div class="logo-gem">
+          <img src="logo.png" alt="AlphaGlass Logo" class="app-logo-img">
+        </div>
+        <div>
+          <h1 class="app-title">Alpha<span>Glass</span></h1>
+          <p class="app-subtitle">Преобразование яркости и теней в альфа канал</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button id="loadSampleBtn" class="glass-btn secondary" title="Загрузить тестовый набор иконок">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>
+          Демо-образец
+        </button>
+        <label for="fileInput" class="glass-btn primary file-label">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+          Выбрать файл
+          <input type="file" id="fileInput" accept="image/*" hidden>
+        </label>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="main-layout">
+      <!-- Left / Top: Viewport & Controls -->
+      <section class="preview-section glass-card">
+        <!-- Toolbar above viewer -->
+        <div class="viewport-toolbar">
+          <div class="view-mode-tabs">
+            <button class="tab-btn active" data-view="split">Сравнение (Сплит)</button>
+            <button class="tab-btn" data-view="result">Только результат</button>
+            <button class="tab-btn" data-view="original">Оригинал</button>
+          </div>
+
+          <div class="viewport-controls">
+            <!-- Background switcher -->
+            <div class="bg-selector" title="Фон для проверки прозрачности">
+              <button class="bg-pill active" data-bg="checker-dark" title="Тёмная сетка"></button>
+              <button class="bg-pill" data-bg="serenity" title="Безмятежность (Windows Bliss)"></button>
+              <button class="bg-pill" data-bg="glass" title="Жидкое стекло с градиентом"></button>
+              <button class="bg-pill" data-bg="checker-light" title="Светлая сетка"></button>
+              <button class="bg-pill" data-bg="solid-dark" title="Глубокий чёрный"></button>
+              <button class="bg-pill" data-bg="solid-white" title="Белый"></button>
+              <button class="bg-pill" data-bg="mesh-color" title="Яркий спектр"></button>
+              
+              <!-- Custom Background Pill -->
+              <button class="bg-pill custom-bg-pill" id="customBgPill" data-bg="custom" title="Свой фон" style="display: none;"></button>
+              
+              <div class="custom-bg-actions">
+                <label for="customBgInput" class="custom-bg-upload-btn" title="Загрузить свой фон">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                    <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                    <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                    <polyline points="21 15 16 10 5 21"></polyline>
+                  </svg>
+                  <input type="file" id="customBgInput" accept="image/*" hidden>
+                </label>
+                <button id="clearCustomBgBtn" class="clear-bg-btn" title="Удалить свой фон" style="display: none;">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                    <line x1="18" y1="6" x2="6" y2="18"></line>
+                    <line x1="6" y1="6" x2="18" y2="18"></line>
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="zoom-controls">
+              <button id="zoomOutBtn" class="icon-btn" title="Уменьшить">-</button>
+              <span id="zoomLevel">100%</span>
+              <button id="zoomInBtn" class="icon-btn" title="Увеличить">+</button>
+              <button id="zoomResetBtn" class="icon-btn" title="Сбросить масштаб">1:1</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Canvas Display Stage -->
+        <div class="stage-container" id="stageContainer">
+          <!-- Drop Overlay -->
+          <div class="drop-zone" id="dropZone">
+            <div class="drop-prompt">
+              <div class="drop-icon">
+                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                  <path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"></path>
+                  <path d="M12 12v9"></path>
+                  <path d="m16 16-4-4-4 4"></path>
+                </svg>
+              </div>
+              <h3>Перетащите изображение сюда</h3>
+              <p>или вставьте из буфера обмена (Ctrl + V)</p>
+              <div class="drop-specs">Поддержка PNG, JPG, WEBP, AVIF, BMP</div>
+            </div>
+          </div>
+
+          <!-- Canvas Layer -->
+          <div class="canvas-viewport" id="canvasViewport">
+            <div class="canvas-wrapper" id="canvasWrapper">
+              <!-- Result Canvas (Bottom/Main) -->
+              <canvas id="resultCanvas"></canvas>
+              <!-- Split Layer for Original Image -->
+              <div class="split-layer" id="splitLayer">
+                <canvas id="originalCanvas"></canvas>
+              </div>
+              <!-- Split Divider Bar -->
+              <div class="split-divider" id="splitDivider">
+                <div class="divider-handle">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                    <polyline points="15 18 9 12 15 6"></polyline>
+                  </svg>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                    <polyline points="9 18 15 12 9 6"></polyline>
+                  </svg>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Image Info Badge -->
+          <div class="image-meta-badge" id="imageMetaBadge" style="display: none;">
+            <span id="metaDimensions">0 × 0 px</span>
+            <span class="dot">•</span>
+            <span id="metaFileName">image.png</span>
+          </div>
+        </div>
+
+        <!-- Viewport Quick Export Bar -->
+        <div class="viewport-footer">
+          <div class="export-buttons">
+            <button id="copyPngBtn" class="glass-btn secondary" title="Скопировать прозрачный PNG в буфер">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+              Копировать PNG
+            </button>
+            <button id="downloadPngBtn" class="glass-btn primary" title="Скачать результат с альфа-каналом">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="3" x2="12" y2="3"></line></svg>
+              Скачать PNG
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right: Settings & Adjustments Panel -->
+      <aside class="sidebar-section">
+        <!-- Settings Panel -->
+        <div class="glass-card settings-card">
+          <div class="panel-header">
+            <div class="panel-title">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+              Параметры альфа-канала
+            </div>
+            <button id="resetSettingsBtn" class="text-btn" title="Вернуть стандартные">Сброс</button>
+          </div>
+
+          <!-- Color Fill Mode -->
+          <div class="control-group">
+            <label class="control-label">
+              <span>Режим цвета пикселей (RGB)</span>
+            </label>
+            <div class="mode-grid">
+              <label class="mode-tile active">
+                <input type="radio" name="colorMode" value="white" checked>
+                <div class="mode-content">
+                  <div class="color-swatch swatch-white"></div>
+                  <span class="mode-name">Чисто белый</span>
+                  <span class="mode-hint">Идеально для Liquid Glass иконок</span>
+                </div>
+              </label>
+
+              <label class="mode-tile">
+                <input type="radio" name="colorMode" value="grayscale">
+                <div class="mode-content">
+                  <div class="color-swatch swatch-gray"></div>
+                  <span class="mode-name">Оттенки серого</span>
+                  <span class="mode-hint">Сохраняет градацию серого RGB</span>
+                </div>
+              </label>
+
+              <label class="mode-tile">
+                <input type="radio" name="colorMode" value="original">
+                <div class="mode-content">
+                  <div class="color-swatch swatch-orig"></div>
+                  <span class="mode-name">Оригинальный RGB</span>
+                  <span class="mode-hint">Цвет как в исходнике + новая альфа</span>
+                </div>
+              </label>
+
+              <label class="mode-tile">
+                <input type="radio" name="colorMode" value="custom">
+                <div class="mode-content">
+                  <input type="color" id="customColorPicker" value="#a5b4fc" class="color-picker-input">
+                  <span class="mode-name">Тонирование</span>
+                  <span class="mode-hint">Свой акцентный оттенок</span>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          <!-- Quick Presets -->
+          <div class="control-group">
+            <label class="control-label">Пресеты обработки</label>
+            <div class="preset-chips">
+              <button class="preset-chip" data-preset="liquid-glass">Стекло (мягкое)</button>
+              <button class="preset-chip" data-preset="crisp-icon">Чёткая иконка</button>
+              <button class="preset-chip" data-preset="pure-luma">Линейная Luma</button>
+              <button class="preset-chip" data-preset="high-contrast">Контрастный срез</button>
+            </div>
+          </div>
+
+          <!-- Sliders -->
+          <div class="sliders-list">
+            <!-- Black Point (Cutoff) -->
+            <div class="slider-block">
+              <div class="slider-header">
+                <span class="slider-name">Срез чёрного (Удаление фона)</span>
+                <span class="slider-val" id="blackPointVal">0</span>
+              </div>
+              <input type="range" id="blackPoint" min="0" max="100" value="0" step="1" class="glass-slider">
+              <div class="slider-subtext">Отсекает тёмные артефакты и шум в чистый 0% альфа</div>
+            </div>
+
+            <!-- White Point (Gain) -->
+            <div class="slider-block">
+              <div class="slider-header">
+                <span class="slider-name">Срез белого (Максимальная плотность)</span>
+                <span class="slider-val" id="whitePointVal">255</span>
+              </div>
+              <input type="range" id="whitePoint" min="150" max="255" value="255" step="1" class="glass-slider">
+              <div class="slider-subtext">Уровень яркости, становящийся 100% непрозрачным</div>
+            </div>
+
+            <!-- Gamma Curve -->
+            <div class="slider-block">
+              <div class="slider-header">
+                <span class="slider-name">Гамма / Кривая прозрачности</span>
+                <span class="slider-val" id="gammaVal">1.00</span>
+              </div>
+              <input type="range" id="gamma" min="0.2" max="3.0" value="1.0" step="0.05" class="glass-slider">
+              <div class="slider-subtext">&lt; 1.0 делает полутона плотнее, &gt; 1.0 воздушнее</div>
+            </div>
+
+            <!-- Max Opacity Output -->
+            <div class="slider-block">
+              <div class="slider-header">
+                <span class="slider-name">Итоговая непрозрачность</span>
+                <span class="slider-val" id="maxOpacityVal">100%</span>
+              </div>
+              <input type="range" id="maxOpacity" min="10" max="100" value="100" step="1" class="glass-slider">
+              <div class="slider-subtext">Общий множитель альфа-канала на выходе</div>
+            </div>
+          </div>
+
+          <!-- Toggles -->
+          <div class="toggles-list">
+            <label class="toggle-item">
+              <div class="toggle-info">
+                <span class="toggle-title">Инвертировать альфу</span>
+                <span class="toggle-desc">Белый станет прозрачным, а чёрный плотным</span>
+              </div>
+              <input type="checkbox" id="invertAlpha" class="glass-switch">
+              <span class="switch-slider"></span>
+            </label>
+
+            <label class="toggle-item">
+              <div class="toggle-info">
+                <span class="toggle-title">Учитывать исходную альфу</span>
+                <span class="toggle-desc">Умножать новую альфу на прозрачность исходника</span>
+              </div>
+              <input type="checkbox" id="keepOriginalAlpha" checked class="glass-switch">
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast" id="toast"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
