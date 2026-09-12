@@ -233,9 +233,9 @@
             <div class="slider-block">
               <div class="slider-header">
                 <span class="slider-name">Срез чёрного (Удаление фона)</span>
-                <span class="slider-val" id="blackPointVal">0</span>
+                <span class="slider-val" id="blackPointVal">100</span>
               </div>
-              <input type="range" id="blackPoint" min="0" max="100" value="0" step="1" class="glass-slider">
+              <input type="range" id="blackPoint" min="0" max="255" value="100" step="1" class="glass-slider">
               <div class="slider-subtext">Отсекает тёмные артефакты и шум в чистый 0% альфа</div>
             </div>
 
@@ -245,7 +245,7 @@
                 <span class="slider-name">Срез белого (Максимальная плотность)</span>
                 <span class="slider-val" id="whitePointVal">255</span>
               </div>
-              <input type="range" id="whitePoint" min="150" max="255" value="255" step="1" class="glass-slider">
+              <input type="range" id="whitePoint" min="0" max="255" value="255" step="1" class="glass-slider">
               <div class="slider-subtext">Уровень яркости, становящийся 100% непрозрачным</div>
             </div>
 
@@ -253,9 +253,9 @@
             <div class="slider-block">
               <div class="slider-header">
                 <span class="slider-name">Гамма / Кривая прозрачности</span>
-                <span class="slider-val" id="gammaVal">1.00</span>
+                <span class="slider-val" id="gammaVal">3.00</span>
               </div>
-              <input type="range" id="gamma" min="0.2" max="3.0" value="1.0" step="0.05" class="glass-slider">
+              <input type="range" id="gamma" min="0.1" max="5.0" value="3.0" step="0.05" class="glass-slider">
               <div class="slider-subtext">&lt; 1.0 делает полутона плотнее, &gt; 1.0 воздушнее</div>
             </div>
 
@@ -265,7 +265,7 @@
                 <span class="slider-name">Итоговая непрозрачность</span>
                 <span class="slider-val" id="maxOpacityVal">100%</span>
               </div>
-              <input type="range" id="maxOpacity" min="10" max="100" value="100" step="1" class="glass-slider">
+              <input type="range" id="maxOpacity" min="0" max="100" value="100" step="1" class="glass-slider">
               <div class="slider-subtext">Общий множитель альфа-канала на выходе</div>
             </div>
           </div>

@@ -69,9 +69,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const settings = {
     colorMode: 'white', // 'white', 'grayscale', 'original', 'custom'
     customColor: '#a5b4fc',
-    blackPoint: 0,
+    blackPoint: 100,
     whitePoint: 255,
-    gamma: 1.0,
+    gamma: 3.0,
     maxOpacity: 100,
     invertAlpha: false,
     keepOriginalAlpha: true
@@ -716,9 +716,9 @@ document.addEventListener('DOMContentLoaded', () => {
   resetSettingsBtn.addEventListener('click', () => {
     applyPreset({
       mode: 'white',
-      blackPoint: 0,
+      blackPoint: 100,
       whitePoint: 255,
-      gamma: 1.0,
+      gamma: 3.0,
       maxOpacity: 100,
       invert: false
     });
@@ -940,10 +940,12 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // Initial State: Show drop zone prompt, do not load demo until requested
+  // Initial State: auto-load demo image on startup
   canvasWrapper.style.display = 'none';
   dropZone.style.display = 'flex';
 
-  // Load cached settings and background on startup
-  loadSettingsFromCache();
+  // Load cached settings and background on startup, then load demo
+  loadSettingsFromCache().then(() => {
+    loadDemoImage();
+  });
 });
