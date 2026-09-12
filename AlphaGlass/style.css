@@ -1106,12 +1106,173 @@ body {
 
 /* Responsive */
 @media (max-width: 1080px) {
+  .app-container {
+    padding: 16px;
+    gap: 16px;
+  }
+
   .main-layout {
     grid-template-columns: 1fr;
+    gap: 16px;
   }
+
+  .preview-section {
+    height: 60vh;
+    min-height: 420px;
+  }
+
   .sidebar-section {
-    max-width: 600px;
-    margin: 0 auto;
+    height: auto;
+    min-height: unset;
+    overflow-y: visible;
+    padding-right: 0;
+  }
+
+  .settings-card {
+    height: auto;
+    gap: 18px;
+    padding: 20px;
+    background: var(--glass-surface);
+    backdrop-filter: var(--glass-blur);
+    -webkit-backdrop-filter: var(--glass-blur);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--shadow-float), var(--shadow-inner-glow);
+    border-radius: var(--radius-lg);
+  }
+}
+
+@media (max-width: 640px) {
+  .app-container {
+    padding: 10px 10px 30px;
+    gap: 12px;
+  }
+
+  /* Header mobile */
+  .glass-header {
+    padding: 12px 14px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .logo-area {
+    gap: 10px;
+  }
+
+  .logo-gem {
+    width: 36px;
+    height: 36px;
+  }
+
+  .app-title {
+    font-size: 1.18rem;
+  }
+
+  .app-subtitle {
+    font-size: 0.75rem;
+  }
+
+  .header-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
     width: 100%;
+  }
+
+  .glass-btn {
+    padding: 8px 12px;
+    font-size: 0.8rem;
+    justify-content: center;
+  }
+
+  /* Toolbar mobile */
+  .viewport-toolbar {
+    padding: 10px 12px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .view-mode-tabs {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .tab-btn {
+    padding: 6px 4px;
+    font-size: 0.72rem;
+    text-align: center;
+  }
+
+  .viewport-controls {
+    justify-content: space-between;
+    width: 100%;
+  }
+
+  .bg-selector {
+    overflow-x: auto;
+    padding: 3px 6px;
+    gap: 5px;
+  }
+
+  .bg-pill {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+  }
+
+  .preview-section {
+    height: 50vh;
+    min-height: 340px;
+  }
+
+  /* Viewport footer */
+  .viewport-footer {
+    padding: 10px 12px;
+  }
+
+  .export-buttons {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .export-buttons .glass-btn {
+    padding: 8px 10px;
+    font-size: 0.78rem;
+  }
+
+  /* Settings panel mobile */
+  .settings-card {
+    padding: 16px 14px;
+    gap: 16px;
+  }
+
+  .mode-grid {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
+  .mode-tile {
+    padding: 8px 10px;
+  }
+
+  .preset-chips {
+    gap: 5px;
+  }
+
+  .preset-chip {
+    padding: 5px 8px;
+    font-size: 0.72rem;
+  }
+
+  .slider-name {
+    font-size: 0.76rem;
+  }
+
+  .slider-subtext {
+    font-size: 0.65rem;
   }
 }
