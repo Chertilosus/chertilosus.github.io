@@ -1,0 +1,457 @@
+#Requires -Version 5.1
+<#
+    bench.ps1 - Windows PowerShell port of the bench.tlab.pw speed test (iperf3 only).
+
+    Original bash script: "A Bench.sh Script By Teddysun", modified by Nikola Tesla
+    (https://t.me/tracerlab).
+
+    Only external speed tests are kept: no system info, no disk/network probes,
+    no lock files, no cache. If iperf3 has to be downloaded it is unpacked into a
+    temporary folder and deleted on exit.
+
+    Usage:
+        powershell -ExecutionPolicy Bypass -File .\bench.ps1
+#>
+
+& {
+$ProgressPreference = 'SilentlyContinue'
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch {}
+
+$uploadColor = 'Yellow'
+$downloadColor = 'Green'
+$board = @{ Rows = [Collections.ArrayList]::new(); Total = 0; Done = 0; Status = '  Запуск теста…'; Cache = @{}; Size = ''; Bottom = 0 }
+
+# Coordinates are relative to the visible window, not the scrollback buffer.
+function Write-Cell($x, $y, [string]$text, $color) {
+    $room = $board.Width - $x
+    if ($room -le 0 -or $y -ge $board.Height) { return }
+    $text = $text.Substring(0, [Math]::Min($room, $text.Length))
+    $key = "$x/$y"
+    $old = $board.Cache[$key]
+    if ($old -and $old.Text -ceq $text -and $old.Color -eq $color) { return }
+    $paint = $text.PadRight([Math]::Min($room, [Math]::Max($text.Length, $old.Text.Length)))
+    [Console]::SetCursorPosition([Console]::WindowLeft + $x, [Console]::WindowTop + $y)
+    Write-Host $paint -ForegroundColor $color -NoNewline
+    $board.Cache[$key] = @{ Text=$text; Color=$color }
+}
+
+function Show-Board {
+    $board.Width = [Math]::Max(1, [Console]::WindowWidth - 1)
+    $board.Height = [Math]::Max(1, [Console]::WindowHeight - 1)
+    $size = "$($board.Width)/$($board.Height)"
+    if ($size -ne $board.Size) {
+        if ($board.Size) { Clear-Host }
+        $board.Size = $size; $board.Cache.Clear()
+    }
+    $width = [Math]::Min(88, $board.Width)
+    $summary = if ($board.Total) {
+        '  Обработано узлов: {0}/{1}     Осталось: {2}' -f $board.Done,$board.Total,($board.Total-$board.Done)
+    } else { '  Подготовка' }
+    Write-Cell 0 0 $summary White
+    Write-Cell 0 1 $board.Status $board.Accent
+    $numeric = [Math]::Max(4,[Math]::Min(12,[int][Math]::Floor(($width-9)/4)))
+    $nameWidth = [Math]::Max(3,$width-5-3*$numeric)
+    $slots = [Math]::Max(1,$board.Height-5)
+    $first = [Math]::Max(0,$board.Rows.Count-$slots)
+    $visible = $board.Rows.Count-$first
+    # Repaint a vacated row once when a failed measurement is removed.
+    for ($slot = -1; $slot -lt [Math]::Min($slots,[Math]::Max($visible,$board.Bottom-5)); $slot++) {
+        $y = if ($slot -lt 0) { 3 } else { 5+$slot }
+        $r = if ($slot -lt 0) {
+            @{Name='Узел';Latency='Пинг, мс';Upload='↑ Мбит/с';Download='↓ Мбит/с'}
+        } elseif ($first+$slot -lt $board.Rows.Count) { $board.Rows[($first+$slot)] }
+        $name = [string]$r.Name
+        $active = $slot -ge 0 -and $r -and $board.Active -and $first+$slot -eq $board.Rows.Count-1
+        $marker = if ($active) { '>' } else { ' ' }
+        Write-Cell 0 $y $marker $board.Accent
+        Write-Cell 1 $y (' '+$name.Substring(0,[Math]::Min($name.Length,$nameWidth-1)).PadRight($nameWidth-1)) White
+        $x = 1+$nameWidth
+        foreach ($field in 'Latency','Upload','Download') {
+            $color = switch ($field) { 'Upload' {$uploadColor} 'Download' {$downloadColor} default {'Gray'} }
+            $cell = [string]$r.$field
+            if ($r.$field -is [double]) { $cell = '{0:F1}' -f $r.$field }
+            Write-Cell ($x+1) $y ($cell.Substring(0,[Math]::Min($numeric,$cell.Length)).PadLeft($numeric)) $color
+            $x += $numeric+1
+        }
+    }
+    Write-Cell 2 4 ('─' * ($nameWidth-1)) DarkGray
+    $x = 2+$nameWidth
+    foreach ($color in 'DarkGray',$uploadColor,$downloadColor) {
+        Write-Cell $x 4 ('─' * $numeric) $color
+        $x += $numeric+1
+    }
+    $board.Bottom = [Math]::Min($board.Height,5+$visible)
+}
+$board.Accent = 'Gray'
+
+function Start-Client($exe, $arguments) {
+    $proc = [Diagnostics.Process]::new()
+    $info = $proc.StartInfo
+    $info.FileName = $exe
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $info.Arguments = $arguments
+    try { [void]$proc.Start(); return $proc } catch { $proc.Dispose(); throw }
+}
+
+function Close-Client($proc) {
+    try {
+        if (-not $proc.HasExited) {
+            try { $proc.Kill() } catch {}
+            [void]$proc.WaitForExit(1500)
+        }
+    } catch {}
+    try { $proc.Dispose() } catch {}
+}
+
+function Show-Discovery($checked, $total, $animation) {
+    $width = 16
+    $phase = [int][Math]::Floor($animation.ElapsedMilliseconds / 125) % (2 * $width - 2)
+    if ($phase -lt $width) { $pos = $phase; $mark = '>' }
+    else { $pos = 2 * $width - 2 - $phase; $mark = '<' }
+    $scan = ('.' * $pos) + $mark + ('.' * ($width - $pos - 1))
+    $board.Status = '  [{0}] Поиск узлов  {1,3}%   {2}/{3}' -f $scan,[int](100*$checked/$total),$checked,$total
+    Show-Board
+}
+
+function Get-RateBar([string]$direction, [int]$filled) {
+    if ($filled -ge 16) { return '=' * 16 }
+    if ($direction -eq 'Upload') { return ('=' * $filled) + '>' + (' ' * (15 - $filled)) }
+    return (' ' * (15 - $filled)) + '<' + ('=' * $filled)
+}
+
+function Get-ReadyServers($servers, $exe) {
+    $checked = 0
+    $animation = [Diagnostics.Stopwatch]::StartNew()
+    for ($i = 0; $i -lt $servers.Count; $i += 4) {
+        $batch = @()
+        try {
+            $last = [Math]::Min($i + 3, $servers.Count - 1)
+            Show-Discovery $checked $servers.Count $animation
+            foreach ($entry in $servers[$i..$last]) {
+                $server,$port,$name = $entry -split ':',3
+                $proc = Start-Client $exe "-c $server -p $port -n 4096 -l 4096 -J"
+                $batch += [pscustomobject]@{ Server=$server; Port=$port; Name=$name; Process=$proc; Output=$proc.StandardOutput.ReadToEndAsync(); ErrorText=$proc.StandardError.ReadToEndAsync(); Ready=$false; TcpRttUs=0; Address=$null }
+            }
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            foreach ($node in $batch) {
+                while (-not $node.Process.HasExited -and $clock.ElapsedMilliseconds -lt 3000) {
+                    Show-Discovery $checked $servers.Count $animation
+                    Start-Sleep -Milliseconds 125
+                }
+                if ($node.Process.HasExited -and $node.Process.ExitCode -eq 0) {
+                    try {
+                        if (-not $node.Output.Wait(250)) { throw 'No probe output' }
+                        $report = $node.Output.Result | ConvertFrom-Json -ErrorAction Stop
+                        $node.Ready = -not $report.error -and $report.end.sum_received.bytes -gt 0
+                        $node.TcpRttUs = $report.end.streams[0].sender.mean_rtt
+                        $node.Address = $report.start.connected[0].remote_host
+                    } catch [System.Management.Automation.PipelineStoppedException] { throw } catch {}
+                }
+                $checked++
+                Show-Discovery $checked $servers.Count $animation
+                $node
+            }
+        } finally {
+            foreach ($node in $batch) { Close-Client $node.Process }
+        }
+    }
+}
+
+function Measure-Rate($exe, $node, $direction, $values) {
+    $arguments = "-c $($node.Server) -p $($node.Port) -P 8 -t 10 -O 3 -i 1 -f m --forceflush"
+    $role = 'sender'
+    if ($direction -eq 'Download') { $arguments += ' -R'; $role = 'receiver' }
+    $proc = Start-Client $exe $arguments
+    try {
+        $errors = $proc.StandardError.ReadToEndAsync()
+        $read = $proc.StandardOutput.ReadLineAsync()
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $lastInterval = 0
+        $rate = $null
+        $label = if ($direction -eq 'Upload') { 'Отдача' } else { 'Приём' }
+        $board.Accent = if ($direction -eq 'Upload') { $uploadColor } else { $downloadColor }
+        $nextFrame = 0
+        $measured = -1
+        $seenInterval = $false
+        while ($true) {
+            $sec = $clock.Elapsed.TotalSeconds
+            if ($sec -gt 20 -or $sec - $lastInterval -gt 5) { throw 'No progress from server' }
+            if ($sec -ge $nextFrame) {
+                $nextFrame = $sec + 0.15
+                $phase = if (-not $seenInterval) { 'соединение' } elseif ($measured -lt 0) { 'разогрев' } else { 'замер' }
+                $elapsed = if ($measured -lt 0) { 0 } else { [Math]::Min(10,$measured+$sec-$lastInterval) }
+                $bar = Get-RateBar $direction ([int][Math]::Floor(16*$elapsed/10))
+                $left = if ($seenInterval -and $measured -ge 0) { [Math]::Ceiling(10-$elapsed) } else { [Math]::Max(1,[Math]::Ceiling(13-$sec)) }
+                $board.Status = '  {0,-6}  [{1,-16}] {2,3}%  ~{3,2} с   {4}' -f $label,$bar,[int]($elapsed*10),$left,$phase
+                Show-Board
+            }
+            if (-not $read.IsCompleted) { Start-Sleep -Milliseconds 75; continue }
+            $line = $read.Result
+            if ($null -eq $line) { break }
+            if ($line -match '^\s*\[SUM\]\s+[\d.]+\s*-\s*([\d.]+)\s+sec.*?([\d.]+)\s+Mbits/sec(.*)$') {
+                $end = [double]$Matches[1]; $speed = [double]$Matches[2]; $suffix = $Matches[3]
+                $lastInterval = $sec
+                if ($suffix -match $role) { $rate = $speed }
+                elseif ($suffix -notmatch 'sender|receiver') {
+                    $seenInterval = $true
+                    if ($suffix -notmatch 'omitted') { $measured = $end }
+                    $values[$direction] = '{0:F1}' -f $speed
+                }
+            }
+            $read = $proc.StandardOutput.ReadLineAsync()
+        }
+        if (-not $proc.WaitForExit(1000)) { throw 'Server did not finish' }
+        if ($proc.ExitCode -ne 0 -or $null -eq $rate) {
+            $message = ''
+            try {
+                if ($errors.Wait(200)) { $message = $errors.Result.Trim() -replace '^iperf3: error - ', '' }
+            } catch {}
+            if (-not $message) { $message = 'No final measurement' }
+            throw $message
+        }
+        return $rate
+    } finally {
+        Close-Client $proc
+    }
+}
+
+function Invoke-SpeedTests {
+    param([string]$IperfExe)
+
+    $servers = @(
+        # Russian servers
+        'spd-rudp.hostkey.ru:5201:Moscow, Hostkey'
+        'st.spb.ertelecom.ru:5203:SPB, Er-com'
+        'mskst.st.mtsws.net:3333:Moscow, MTS'
+        'voronezh-speedtest.corbina.net:5201:Voronezh, Beeline'
+        'st.nn.ertelecom.ru:5202:N.Novgorod'
+        'speedtest-kaliningrad-01.corbina.net:5201:Kaliningrad'
+        'st.kzn.ertelecom.ru:5203:Kazan, Er-com'
+        'st.samara.ertelecom.ru:5203:Samara, Er-com'
+        'st.rostov.ertelecom.ru:5203:Rostov-on-Don'
+        'st.volgograd.ertelecom.ru:5203:Volgograd'
+        'st.chel.ertelecom.ru:5203:Chelyabinsk'
+        'st.omsk.ertelecom.ru:5203:Omsk'
+        'st.krsk.ertelecom.ru:5203:Krasnoyarsk'
+        'st.irkutsk.ertelecom.ru:5203:Irkutsk, Er-com'
+        # Published endpoints: github.com/itdoginfo/russian-iperf3-servers
+        'speed-vgd.vtt.net:5201:Волгоград, ТТК'
+        'speed.vtt.net:5201:Саратов, ТТК'
+        'speed-sar.vtt.net:5201:Саранск, ТТК'
+        'kazst.st.mtsws.net:3333:Казань, МТС'
+        'st.nsk.ertelecom.ru:5202:Новосибирск, ЭР'
+
+        # Additional verified: TimeWeb, AdminVPS, MTS, TTK, Beeline, Ertelecom
+        'msk.speedtest.timeweb.ru:9201:Москва, TimeWeb'
+        'spb.speedtest.timeweb.ru:9201:СПб, TimeWeb'
+        'iperf1g.spb.adminvps.net:5201:СПб, AdminVPS'
+        'spbst.st.mtsws.net:3333:СПб, МТС'
+        'kndst.st.mtsws.net:3333:Краснодар, МТС'
+        'speed-vld.vtt.net:5201:Владимир, ТТК'
+        'astrakhan1.speedtest.corbina.net:5201:Астрахань, Beeline'
+        'st.perm.ertelecom.ru:5201:Пермь, ЭР-Телеком'
+        'st.ufa.ertelecom.ru:5201:Уфа, ЭР-Телеком'
+
+        # International servers
+        'iperf-ams-nl.eranium.net:5201:NL Amsterdam'
+        'iperf.online.net:5203:Париж, Scaleway'
+        'fra.speedtest.clouvider.net:5203:Франкфурт, Clouvider'
+        'speedtest.init7.net:5202:Винтертур, Init7'
+        'spd-fisrv.hostkey.com:5202:Хельсинки, Hostkey'
+        '43.250.52.44:5201:Амстердам, RedSwitches'
+        'speedtest.fra1.de.leaseweb.net:5201:DE Frankfurt'
+    )
+
+    $probes = @(Get-ReadyServers $servers $IperfExe)
+    $ready = @($probes | Where-Object Ready)
+    $board.Total = $ready.Count
+    if (-not $ready.Count) { $board.Status = '  Нет доступных узлов'; Show-Board; return }
+    foreach ($node in $ready) {
+        $values = @{ Name=$node.Name; Latency='…'; Upload='—'; Download='—' }
+        [void]$board.Rows.Add($values)
+        $board.Active = $true
+        $ping = [Net.NetworkInformation.Ping]::new()
+        $target = if ($node.Address) { [string]$node.Address } else { $null }
+        try {
+            if ($target) {
+                for ($attempt=1; $attempt -le 3; $attempt++) {
+                    $board.Status = "  $($node.Name)   Пинг: попытка $attempt/3"
+                    Show-Board
+                    try {
+                        $reply = $ping.Send($target, 600)
+                        if ($reply.Status -eq 'Success') {
+                            $values.LatencyMs = $reply.RoundtripTime
+                            $values.Latency = "$($reply.RoundtripTime)"
+                            break
+                        }
+                    } catch [System.Management.Automation.PipelineStoppedException] { throw } catch {}
+                }
+            }
+        } finally { $ping.Dispose() }
+        if ($values.Latency -eq '…') {
+            $values.Latency = 'нет ответа'
+            if ($node.TcpRttUs -gt 0) {
+                $values.LatencyMs = $node.TcpRttUs / 1000
+                $values.Latency = '{0:F1} TCP' -f $values.LatencyMs
+            } else {
+                # Time only the handshake to the actual peer, excluding DNS.
+                $tcp = $null
+                try {
+                    $ip = [Net.IPAddress]::Parse($node.Address)
+                    $tcp = [Net.Sockets.TcpClient]::new($ip.AddressFamily)
+                    $watch = [Diagnostics.Stopwatch]::StartNew()
+                    if ($tcp.ConnectAsync($ip,[int]$node.Port).Wait(800)) {
+                        $values.LatencyMs = $watch.Elapsed.TotalMilliseconds
+                        $values.Latency = '{0:F1} TCP' -f $values.LatencyMs
+                    }
+                } catch [System.Management.Automation.PipelineStoppedException] { throw } catch {} finally { if ($tcp) { $tcp.Dispose() } }
+            }
+        }
+        $ok = $true
+        foreach ($direction in 'Upload','Download') {
+            try {
+                $rate = Measure-Rate $IperfExe $node $direction $values
+                $values[$direction] = [double]$rate
+            } catch [System.Management.Automation.PipelineStoppedException] { throw } catch {
+                $ok = $false
+                break
+            }
+        }
+        if ($ok -and [double]$values.Upload -le 0 -and [double]$values.Download -le 0) { $ok = $false }
+        if (-not $ok) { $board.Rows.RemoveAt($board.Rows.Count-1) }
+        $board.Done++
+        $board.Active = $false
+        Show-Board
+    }
+    $board.Accent = 'Gray'
+    $board.Status = '  Готово. Полных результатов: {0}' -f $board.Rows.Count
+    Show-Board
+}
+
+function Get-Median([double[]]$samples) {
+    if (-not $samples.Count) { return }
+    $sorted = @($samples | Sort-Object)
+    $mid = [int][Math]::Floor($sorted.Count / 2)
+    if ($sorted.Count % 2) { return $sorted[$mid] }
+    return ($sorted[$mid-1] + $sorted[$mid]) / 2
+}
+
+function Get-Trimmed($samples, [switch]$High) {
+    $samples = @($samples | Where-Object { $null -ne $_ })
+    if ($samples.Count -lt 4) { return ,$samples }
+    # Tukey fence: drop low outliers for speed, high outliers for ping.
+    $sorted = @($samples | Sort-Object)
+    $half = [int][Math]::Floor($sorted.Count / 2)
+    $q1 = Get-Median $sorted[0..($half-1)]
+    $q3 = Get-Median $sorted[$half..($sorted.Count-1)]
+    $fence = 1.5 * ($q3 - $q1)
+    if ($High) { return ,@($samples | Where-Object { $_ -le $q3 + $fence }) }
+    return ,@($samples | Where-Object { $_ -ge $q1 - $fence })
+}
+
+function Write-Summary($rows) {
+    if (-not $rows.Count) { Write-Host '  Итог: нет успешных замеров.'; return }
+    $up = Get-Trimmed @($rows | ForEach-Object { [double]$_.Upload } | Where-Object { $_ -gt 0 })
+    $down = Get-Trimmed @($rows | ForEach-Object { [double]$_.Download } | Where-Object { $_ -gt 0 })
+    $pings = Get-Trimmed @($rows | ForEach-Object { if ($null -ne $_.LatencyMs) { [double]$_.LatencyMs } }) -High
+    $total = $rows.Count
+    Write-Host ("  Итог: медиана без выбросов (узлов: {0})" -f $total)
+    $value = if ($up.Count) { '{0:F1} Мбит/с   учтено {1} из {2}' -f (Get-Median $up),$up.Count,$total } else { 'нет данных' }
+    Write-Host ('  Отдача: {0}' -f $value) -ForegroundColor $uploadColor
+    $value = if ($down.Count) { '{0:F1} Мбит/с   учтено {1} из {2}' -f (Get-Median $down),$down.Count,$total } else { 'нет данных' }
+    Write-Host ('  Приём:  {0}' -f $value) -ForegroundColor $downloadColor
+    $value = if ($pings.Count) { '{0:F1} мс   учтено {1} из {2}' -f (Get-Median $pings),$pings.Count,$total } else { 'нет данных' }
+    Write-Host ('  Пинг:   {0}' -f $value)
+}
+
+function Test-IperfExe {
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return $false }
+    try {
+        & $Path --version *> $null
+        return ($LASTEXITCODE -eq 0)
+    } catch {
+        return $false
+    }
+}
+
+function Install-Iperf3 {
+    $ProgressPreference = 'SilentlyContinue'
+    $cmd = Get-Command 'iperf3' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($cmd) { return $cmd.Source }
+
+    $url = 'https://github.com/userdocs/iperf3-static/releases/latest/download/iperf3-amd64-win.zip'
+    $zip = Join-Path $script:WorkDir 'iperf3.zip'
+    $dir = Join-Path $script:WorkDir 'iperf3'
+    try {
+        $client = [Net.WebClient]::new()
+        try {
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            $task = $client.DownloadFileTaskAsync([uri]$url,$zip)
+            while (-not $task.IsCompleted) {
+                $board.Status = '  Запуск теста   {0} с' -f [int]$clock.Elapsed.TotalSeconds
+                Show-Board
+                if ($clock.Elapsed.TotalSeconds -ge 120) { throw 'Превышено время ожидания' }
+                Start-Sleep -Milliseconds 200
+            }
+            $task.GetAwaiter().GetResult() | Out-Null
+        } finally { $client.CancelAsync(); $client.Dispose() }
+        Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force -ErrorAction Stop
+    } catch [System.Management.Automation.PipelineStoppedException] { throw } catch {
+        $board.Status = "  Не удалось подготовить iperf3: $($_.Exception.Message)"
+        $board.Accent = 'Red'
+        Show-Board
+        return $null
+    }
+    $exe = Join-Path $dir 'iperf3.exe'
+    if (Test-IperfExe $exe) { return $exe }
+
+    Write-Host ' Failed to install iperf3. Skipping speed tests...' -ForegroundColor Red
+    return $null
+}
+
+# --------------------------------------------------------------------- main --
+
+$script:WorkDir = Join-Path $env:TEMP ("bench_tlab_" + [guid]::NewGuid().ToString('N'))
+$script:StartedAt = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+
+$oldCtrlC = $null
+$oldCursor = $null
+try {
+    try {
+        $oldCtrlC = [Console]::TreatControlCAsInput
+        [Console]::TreatControlCAsInput = $false
+        $oldCursor = [Console]::CursorVisible
+        [Console]::CursorVisible = $false
+    } catch {}
+    Clear-Host
+    Show-Board
+    [Console]::SetCursorPosition(0,[Console]::WindowTop+$board.Bottom)
+    New-Item -ItemType Directory -Path $script:WorkDir -Force | Out-Null
+
+    $iperfExe = Install-Iperf3
+    if ($iperfExe) {
+        Invoke-SpeedTests -IperfExe $iperfExe
+    } else { return }
+
+    $elapsed = [int]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - $script:StartedAt)
+    if ($elapsed -gt 60) {
+        $text = '{0} мин {1} с' -f [math]::Floor($elapsed / 60), ($elapsed % 60)
+    } else {
+        $text = "$elapsed с"
+    }
+    [Console]::SetCursorPosition(0,[Console]::WindowTop+$board.Bottom)
+    Write-Summary $board.Rows
+    Write-Host ("  Завершено за $text`n") -ForegroundColor Gray
+} finally {
+    if ($board.Bottom -and [Console]::CursorTop -lt [Console]::WindowTop+$board.Bottom) {
+        [Console]::SetCursorPosition(0,[Console]::WindowTop+[Math]::Min($board.Bottom,[Console]::WindowHeight-1))
+    }
+    if ($null -ne $oldCursor) { try { [Console]::CursorVisible = $oldCursor } catch {} }
+    if ($null -ne $oldCtrlC) { try { [Console]::TreatControlCAsInput = $oldCtrlC } catch {} }
+    Remove-Item -LiteralPath $script:WorkDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+}
